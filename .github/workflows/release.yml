@@ -1,9 +1,17 @@
 name: Release
 
-# Publish a release on GitHub (Releases -> Draft a new release -> tag like v1.0.1)
-# and this workflow builds NetWidget.exe and attaches it to that release.
-# "Run workflow" on the Actions tab builds it without a release (download it from the run).
+# Builds NetWidget.exe and publishes it as a GitHub release.
+#
+# - Push to main that changes <Version> in src/NetWidget.csproj
+#   -> if release v<Version> does not exist yet, it is created with the exe attached.
+# - A release published by hand on GitHub -> the exe is built and attached to it.
+# - "Run workflow" on the Actions tab -> builds only (download from the run's artifacts).
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - '.github/workflows/release.yml'
   release:
     types: [published]
   workflow_dispatch:
@@ -11,11 +19,41 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Decide version
+        id: ver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if ($env:EVENT -eq 'release') {
+            $tag = $env:RELEASE_TAG
+            $publish = 'true'
+          } else {
+            $v = (Select-Xml -Path src/NetWidget.csproj -XPath '//Version').Node.InnerText.Trim()
+            $tag = "v$v"
+            $publish = 'false'
+            if ($env:EVENT -eq 'push') {
+              gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" --silent 2>$null
+              if ($LASTEXITCODE -ne 0) { $publish = 'true' } else { Write-Host "Release $tag already exists, building only." }
+            }
+          }
+          "tag=$tag"                     >> $env:GITHUB_OUTPUT
+          "version=$($tag.TrimStart('v'))" >> $env:GITHUB_OUTPUT
+          "publish=$publish"             >> $env:GITHUB_OUTPUT
+          Write-Host "tag=$tag publish=$publish"
+          exit 0
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -24,9 +62,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          $args = @('build', 'src/NetWidget.csproj', '-c', 'Release', '-nologo')
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { $args += "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))" }
-          dotnet @args
+          dotnet build src/NetWidget.csproj -c Release -nologo "-p:Version=${{ steps.ver.outputs.version }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package
@@ -42,10 +78,13 @@ jobs:
           path: dist/NetWidget.exe
 
       - name: Publish release
-        if: github.event_name == 'release'
+        if: steps.ver.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: NetWidget ${{ steps.ver.outputs.version }}
+          generate_release_notes: true
           files: |
             dist/NetWidget.exe
             dist/NetWidget.zip

@@ -28,7 +28,7 @@ dotnet build -c Release
 
 Готовий файл: `src/bin/Release/net48/NetWidget.exe`.
 
-Новий реліз: на GitHub відкрийте Releases → Draft a new release, створіть тег на кшталт `v1.0.1` і натисніть Publish release. GitHub Actions збере exe і за кілька хвилин додасть його до релізу.
+Новий реліз: змініть `<Version>` у `src/NetWidget.csproj` (наприклад, `1.0.0` → `1.0.1`) і запуште в `main`. GitHub Actions збере exe і сам створить реліз `v1.0.1` з ним. Можна також опублікувати реліз вручну на GitHub з тегом виду `v1.2.3`: exe додасться до нього автоматично.
 
 ## Варіант 2: PowerShell-скрипт
 
