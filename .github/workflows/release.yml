@@ -1,10 +1,11 @@
 name: Release
 
-# Push a tag like v1.0.1 to build NetWidget.exe and publish a GitHub release.
+# Publish a release on GitHub (Releases -> Draft a new release -> tag like v1.0.1)
+# and this workflow builds NetWidget.exe and attaches it to that release.
 # "Run workflow" on the Actions tab builds it without a release (download it from the run).
 on:
-  push:
-    tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -41,10 +42,10 @@ jobs:
           path: dist/NetWidget.exe
 
       - name: Publish release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.release.tag_name }}
           files: |
             dist/NetWidget.exe
             dist/NetWidget.zip
-          generate_release_notes: true
