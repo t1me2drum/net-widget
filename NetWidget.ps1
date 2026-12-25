@@ -22,6 +22,9 @@ $mutexCreated = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Local\NetWidget_8888', [ref]$mutexCreated)
 if (-not $mutexCreated) { exit }
 
+# The target goes into XAML, so escape it (quotes, <, &).
+$TargetXml = [System.Security.SecurityElement]::Escape($Target)
+
 $arrowDown = [char]0x2193
 $arrowUp   = [char]0x2191
 
@@ -41,7 +44,7 @@ $arrowUp   = [char]0x2191
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="PING $Target" Foreground="#99FFFFFF" FontSize="11"
+        <TextBlock Grid.Column="0" Text="PING $TargetXml" Foreground="#99FFFFFF" FontSize="11"
                    VerticalAlignment="Center"/>
         <TextBlock Grid.Column="1" x:Name="PingText" Text="..." Foreground="#FFFFFF" FontSize="20"
                    FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -231,7 +234,16 @@ function Update-Ping {
         Draw-Spark
     }
     if (-not $state.Task) {
-        try { $state.Task = $state.Ping.SendPingAsync($Target, $TimeoutMs) } catch { $state.Task = $null }
+        try { $state.Task = $state.Ping.SendPingAsync($Target, $TimeoutMs) }
+        catch {
+            # e.g. no network or the host name cannot be resolved: count it as a lost ping
+            $state.Task = $null
+            $state.History.Add($null)
+            while ($state.History.Count -gt $state.MaxPoints) { $state.History.RemoveAt(0) }
+            $ui.PingText.Text = 'error'
+            $ui.PingText.Foreground = $brushBad
+            Draw-Spark
+        }
     }
 }
 

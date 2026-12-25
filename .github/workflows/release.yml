@@ -4,8 +4,13 @@ name: Release
 #
 # - Push to main that changes <Version> in src/NetWidget.csproj
 #   -> if release v<Version> does not exist yet, it is created with the exe attached.
-# - A release published by hand on GitHub -> the exe is built and attached to it.
+# - A release published by hand on GitHub (tag like v1.2.3) -> the exe is built and attached to it.
 # - "Run workflow" on the Actions tab -> builds only (download from the run's artifacts).
+#
+# Every release also gets SHA256SUMS.txt and a signed build provenance attestation:
+#   gh attestation verify NetWidget.exe -R t1me2drum/net-widget
+#
+# Third-party actions are pinned to full commit SHAs so a moved tag cannot change what runs.
 on:
   push:
     branches: [main]
@@ -16,8 +21,7 @@ on:
     types: [published]
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: release
@@ -26,8 +30,15 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write        # create the release and upload assets
+      id-token: write        # sign the build provenance attestation
+      attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Decide version
         id: ver
@@ -49,20 +60,26 @@ jobs:
               if ($LASTEXITCODE -ne 0) { $publish = 'true' } else { Write-Host "Release $tag already exists, building only." }
             }
           }
-          "tag=$tag"                     >> $env:GITHUB_OUTPUT
-          "version=$($tag.TrimStart('v'))" >> $env:GITHUB_OUTPUT
-          "publish=$publish"             >> $env:GITHUB_OUTPUT
+          if ($tag -notmatch '^v(\d+)\.(\d+)\.(\d+)$') {
+            Write-Error "Version tag '$tag' must look like v1.2.3"
+            exit 1
+          }
+          "tag=$tag"                       >> $env:GITHUB_OUTPUT
+          "version=$($tag.Substring(1))"   >> $env:GITHUB_OUTPUT
+          "publish=$publish"               >> $env:GITHUB_OUTPUT
           Write-Host "tag=$tag publish=$publish"
           exit 0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: '8.0.x'
 
       - name: Build
         shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          dotnet build src/NetWidget.csproj -c Release -nologo "-p:Version=${{ steps.ver.outputs.version }}"
+          dotnet build src/NetWidget.csproj -c Release -nologo "-p:Version=$env:VERSION"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package
@@ -71,20 +88,38 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item src/bin/Release/net48/NetWidget.exe dist/
           Compress-Archive -Path dist/NetWidget.exe -DestinationPath dist/NetWidget.zip -Force
+          Push-Location dist
+          Get-FileHash NetWidget.exe, NetWidget.zip -Algorithm SHA256 |
+            ForEach-Object { "{0}  {1}" -f $_.Hash.ToLowerInvariant(), (Split-Path $_.Path -Leaf) } |
+            Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          Pop-Location
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: NetWidget
-          path: dist/NetWidget.exe
+          path: |
+            dist/NetWidget.exe
+            dist/SHA256SUMS.txt
+
+      - name: Attest build provenance
+        if: steps.ver.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/NetWidget.exe
+            dist/NetWidget.zip
 
       - name: Publish release
         if: steps.ver.outputs.publish == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: NetWidget ${{ steps.ver.outputs.version }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             dist/NetWidget.exe
             dist/NetWidget.zip
+            dist/SHA256SUMS.txt

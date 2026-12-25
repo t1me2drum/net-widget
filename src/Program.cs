@@ -47,9 +47,40 @@ namespace NetWidget
             {
                 if (!created) return;   // only one copy
                 var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
-                var widget = new Widget(target, intervalMs, timeoutMs);
-                app.Run(widget.Window);
+                // Log unexpected errors instead of silently crashing; keep the widget running.
+                app.DispatcherUnhandledException += (s, e) => { Log.Error(e.Exception); e.Handled = true; };
+                AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Error(e.ExceptionObject as Exception);
+                TaskScheduler.UnobservedTaskException += (s, e) => { Log.Error(e.Exception); e.SetObserved(); };
+                try
+                {
+                    var widget = new Widget(target, intervalMs, timeoutMs);
+                    app.Run(widget.Window);
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex);
+                    MessageBox.Show("NetWidget could not start:\n\n" + ex.Message + "\n\nDetails: " + Log.FilePath,
+                                    "NetWidget", MessageBoxButton.OK, MessageBoxImage.Error);
+                }
             }
+        }
+    }
+
+    internal static class Log
+    {
+        public static readonly string FilePath = System.IO.Path.Combine(Settings.Dir, "error.log");
+        private const long MaxSize = 256 * 1024;
+
+        public static void Error(Exception ex)
+        {
+            if (ex == null) return;
+            try
+            {
+                Directory.CreateDirectory(Settings.Dir);
+                if (File.Exists(FilePath) && new FileInfo(FilePath).Length > MaxSize) File.Delete(FilePath);
+                File.AppendAllText(FilePath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + ex + Environment.NewLine + Environment.NewLine);
+            }
+            catch { }
         }
     }
 
@@ -59,7 +90,7 @@ namespace NetWidget
         public double? Left;
         public double? Top;
 
-        private static readonly string Dir =
+        public static readonly string Dir =
             System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "NetWidget");
         private static readonly string FilePath = System.IO.Path.Combine(Dir, "settings.json");
 
@@ -99,9 +130,13 @@ namespace NetWidget
                               "    \"Left\":  " + Num(Left) + ",\r\n" +
                               "    \"Top\":  " + Num(Top) + "\r\n" +
                               "}";
-                File.WriteAllText(FilePath, json);
+                // Write to a temp file first so a crash never leaves a half-written settings file.
+                string tmp = FilePath + ".tmp";
+                File.WriteAllText(tmp, json);
+                if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null);
+                else File.Move(tmp, FilePath);
             }
-            catch { }
+            catch (Exception ex) { Log.Error(ex); }
         }
     }
 
@@ -219,6 +254,7 @@ namespace NetWidget
                 Window.Left = wa.Right - Window.ActualWidth - 16;
                 Window.Top = wa.Top + 16;
             }
+            Window.Opacity = 1;   // shown only after it is in place, so it does not jump
         }
 
         private void SavePosition()
@@ -258,13 +294,21 @@ namespace NetWidget
             if (t != null && t.IsCompleted)
             {
                 int? ms = null;
-                if (t.Status == TaskStatus.RanToCompletion && t.Result.Status == IPStatus.Success)
-                    ms = (int)t.Result.RoundtripTime;
+                string failText = "timeout";
+                if (t.Status == TaskStatus.RanToCompletion)
+                {
+                    if (t.Result.Status == IPStatus.Success) ms = (int)t.Result.RoundtripTime;
+                    else if (t.Result.Status != IPStatus.TimedOut) failText = "no route";
+                }
+                else
+                {
+                    failText = "error";   // e.g. no network, or the host name cannot be resolved
+                }
                 _history.Add(ms);
                 while (_history.Count > MaxPoints) _history.RemoveAt(0);
                 _pingTask = null;
 
-                _pingText.Text = ms == null ? "timeout" : ms + " ms";
+                _pingText.Text = ms == null ? failText : ms + " ms";
                 _pingText.Foreground = PingBrush(ms);
 
                 var ok = _history.Where(v => v.HasValue).Select(v => v.Value).ToList();
@@ -277,7 +321,7 @@ namespace NetWidget
             if (_pingTask == null)
             {
                 try { _pingTask = _ping.SendPingAsync(_target, _timeoutMs); }
-                catch { _pingTask = null; }
+                catch (Exception ex) { _pingTask = Task.FromException<PingReply>(ex); }   // shown as "error" next tick
             }
         }
 
@@ -373,7 +417,7 @@ namespace NetWidget
         Title=""NetWidget"" WindowStyle=""None"" AllowsTransparency=""True""
         Background=""Transparent"" Topmost=""False"" ShowInTaskbar=""True""
         ResizeMode=""NoResize"" SizeToContent=""WidthAndHeight""
-        FontFamily=""Segoe UI Variable Text, Segoe UI"" UseLayoutRounding=""True"">
+        FontFamily=""Segoe UI Variable Text, Segoe UI"" UseLayoutRounding=""True"" Opacity=""0"">
   <Border CornerRadius=""12"" Background=""#E6202127"" BorderBrush=""#30FFFFFF""
           BorderThickness=""1"" Padding=""14,10,14,12"">
     <StackPanel Width=""190"">
