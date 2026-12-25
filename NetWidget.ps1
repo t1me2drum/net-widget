@@ -3,7 +3,7 @@
 # network download / upload speed plus session totals.
 #
 # Run:   NetWidget.cmd   (or: powershell -NoProfile -ExecutionPolicy Bypass -STA -File NetWidget.ps1)
-# Move:  drag with the left mouse button
+# Move:  drag with the left mouse button (position is remembered)
 # Pin:   pin button in the top right corner keeps it on top of all windows
 # Menu:  right click (always on top, reset totals, exit)
 #
@@ -125,11 +125,12 @@ $brushPin  = $bc.ConvertFromString('#FACC15')
 # ---------- settings (remembered between runs) ----------
 $cfgDir  = Join-Path $env:APPDATA 'NetWidget'
 $cfgPath = Join-Path $cfgDir 'settings.json'
-$cfg = @{ Pinned = $false }
+$cfg = @{ Pinned = $false; Left = $null; Top = $null }
 try {
     if (Test-Path $cfgPath) {
         $j = Get-Content $cfgPath -Raw | ConvertFrom-Json
         if ($null -ne $j.Pinned) { $cfg.Pinned = [bool]$j.Pinned }
+        if ($null -ne $j.Left -and $null -ne $j.Top) { $cfg.Left = [double]$j.Left; $cfg.Top = [double]$j.Top }
     }
 } catch { }
 
@@ -280,16 +281,41 @@ function Update-Net {
 }
 
 # ---------- window behaviour ----------
-$win.Add_MouseLeftButtonDown({ try { $win.DragMove() } catch { } })
+function Save-Position {
+    $cfg.Left = [Math]::Round($win.Left)
+    $cfg.Top  = [Math]::Round($win.Top)
+    Save-Settings
+}
+
+# DragMove returns when the mouse button is released, so save right after it.
+$win.Add_MouseLeftButtonDown({
+    try { $win.DragMove() } catch { }
+    Save-Position
+})
 $ui.PinBtn.Add_Click({ Set-Pinned (-not $cfg.Pinned) })
 $menuTop.Add_Click({ Set-Pinned $menuTop.IsChecked })
 $menuReset.Add_Click({ $state.TotalIn = 0.0; $state.TotalOut = 0.0; $state.History.Clear() })
 $menuExit.Add_Click({ $win.Close() })
 
 $win.Add_Loaded({
-    $wa = [System.Windows.SystemParameters]::WorkArea
-    $win.Left = $wa.Right - $win.ActualWidth - 16
-    $win.Top  = $wa.Top + 16
+    # Use the saved position if the widget would still be visible there
+    # (a monitor may have been unplugged since), otherwise the top right corner.
+    $vl = [System.Windows.SystemParameters]::VirtualScreenLeft
+    $vt = [System.Windows.SystemParameters]::VirtualScreenTop
+    $vw = [System.Windows.SystemParameters]::VirtualScreenWidth
+    $vh = [System.Windows.SystemParameters]::VirtualScreenHeight
+    $x = $cfg.Left; $y = $cfg.Top
+    $visible = ($null -ne $x -and $null -ne $y -and
+                $x -ge $vl - $win.ActualWidth + 40 -and $x -le $vl + $vw - 40 -and
+                $y -ge $vt -and $y -le $vt + $vh - 40)
+    if ($visible) {
+        $win.Left = $x
+        $win.Top  = $y
+    } else {
+        $wa = [System.Windows.SystemParameters]::WorkArea
+        $win.Left = $wa.Right - $win.ActualWidth - 16
+        $win.Top  = $wa.Top + 16
+    }
 })
 
 $timer = New-Object System.Windows.Threading.DispatcherTimer
