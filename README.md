@@ -7,7 +7,29 @@
 
 Нічого встановлювати не треба: тільки PowerShell і WPF, які вже є у Windows.
 
-## Запуск
+## Варіант 1: NetWidget.exe
+
+Звичайна програма, нічого встановлювати не треба: потрібен лише .NET Framework 4.8, який уже є у Windows 10 і 11.
+
+Просто запустіть `NetWidget.exe`. Параметри працюють так само, як у скрипта:
+
+```
+.\NetWidget.exe -Target 1.1.1.1 -IntervalMs 2000
+```
+
+Exe не підписаний, тому при першому запуску Windows може показати «Windows захистив ваш ПК». Натисніть «Докладніше» → «Усе одно запустити».
+
+Зібрати самому (Windows або Linux, потрібен .NET SDK 8+):
+
+```
+cd src
+dotnet build -c Release
+```
+
+Готовий файл: `src/bin/Release/net48/NetWidget.exe`.
+
+## Варіант 2: PowerShell-скрипт
+
 
 Двічі клацніть `NetWidget.cmd`.
 
@@ -23,7 +45,7 @@
 
 ## Автозапуск
 
-`Win + R` → `shell:startup` → створіть там ярлик на `NetWidget.cmd`.
+`Win + R` → `shell:startup` → створіть там ярлик на `NetWidget.exe` (або `NetWidget.cmd`).
 
 ## Примітки
 
