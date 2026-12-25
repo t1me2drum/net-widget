@@ -11,7 +11,7 @@
 
 Звичайна програма, нічого встановлювати не треба: потрібен лише .NET Framework 4.8, який уже є у Windows 10 і 11.
 
-Просто запустіть `NetWidget.exe`. Параметри працюють так само, як у скрипта:
+Скачайте `NetWidget.exe` зі сторінки [Releases](https://github.com/t1me2drum/net-widget/releases/latest) і запустіть. Параметри працюють так само, як у скрипта:
 
 ```
 .\NetWidget.exe -Target 1.1.1.1 -IntervalMs 2000
@@ -27,6 +27,8 @@ dotnet build -c Release
 ```
 
 Готовий файл: `src/bin/Release/net48/NetWidget.exe`.
+
+Новий реліз: створіть тег, наприклад `git tag v1.0.1 && git push origin v1.0.1`. GitHub Actions збере exe і опублікує його в Releases.
 
 ## Варіант 2: PowerShell-скрипт
 

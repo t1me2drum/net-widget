@@ -1,0 +1,50 @@
+name: Release
+
+# Push a tag like v1.0.1 to build NetWidget.exe and publish a GitHub release.
+# "Run workflow" on the Actions tab builds it without a release (download it from the run).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $args = @('build', 'src/NetWidget.csproj', '-c', 'Release', '-nologo')
+          if ($env:GITHUB_REF_TYPE -eq 'tag') { $args += "-p:Version=$($env:GITHUB_REF_NAME.TrimStart('v'))" }
+          dotnet @args
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item src/bin/Release/net48/NetWidget.exe dist/
+          Compress-Archive -Path dist/NetWidget.exe -DestinationPath dist/NetWidget.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NetWidget
+          path: dist/NetWidget.exe
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/NetWidget.exe
+            dist/NetWidget.zip
+          generate_release_notes: true
